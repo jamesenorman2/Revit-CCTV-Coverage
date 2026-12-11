@@ -3,6 +3,7 @@ using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using CctvCoverage.Core.Coverage;
 using CctvCoverage.Revit.Adapters;
+using Units = CctvCoverage.Revit.Adapters.Units;
 
 namespace CctvCoverage.Revit.Commands;
 

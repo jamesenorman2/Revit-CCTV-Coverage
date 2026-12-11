@@ -3,6 +3,7 @@ using Autodesk.Revit.Attributes;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using CctvCoverage.Revit.Settings;
+using TaskDialog = Autodesk.Revit.UI.TaskDialog;
 
 namespace CctvCoverage.Revit.Commands;
 

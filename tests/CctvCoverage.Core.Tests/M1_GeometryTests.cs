@@ -14,7 +14,7 @@ public class M1_GeometryTests
     public void Footprint_top_edge_above_horizontal_is_unbounded()
     {
         var fp = VerticalFootprint.Compute(2.0, Lens.DegToRad(30), Lens.DegToRad(60));
-        Assert.Equal(1.1547005, fp.Near, 6);
+        Assert.Equal(1.1547005384, fp.Near, 6); // 2 / tan 60°
         Assert.True(double.IsPositiveInfinity(fp.Far));
     }
 
@@ -22,7 +22,7 @@ public class M1_GeometryTests
     public void Footprint_steep_tilt_is_bounded()
     {
         var fp = VerticalFootprint.Compute(2.0, Lens.DegToRad(45), Lens.DegToRad(30));
-        Assert.Equal(1.1547005, fp.Near, 6);
+        Assert.Equal(1.1547005384, fp.Near, 6); // 2 / tan 60°
         Assert.Equal(3.4641016, fp.Far, 6);
     }
 
