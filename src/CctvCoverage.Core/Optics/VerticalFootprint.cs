@@ -26,6 +26,21 @@ public readonly record struct VerticalFootprint(double Near, double Far)
     /// </summary>
     public static VerticalFootprint Compute(double verticalDrop, double tiltRadians, double vfovRadians)
     {
-        throw new NotImplementedException("M1: see docs/PLAN.md");
+        if (verticalDrop <= 0) return new VerticalFootprint(0, double.PositiveInfinity);
+
+        var lower = tiltRadians + vfovRadians / 2.0;
+        var upper = tiltRadians - vfovRadians / 2.0;
+
+        // Not in the spec: if even the bottom image edge is at/above horizontal, the image never meets the
+        // target plane, so Near = Far = +∞ (every band ends up empty). Recorded in PLAN.md Findings.
+        if (lower <= 0) return new VerticalFootprint(double.PositiveInfinity, double.PositiveInfinity);
+
+        var near = lower >= Math.PI / 2.0 ? 0.0 : verticalDrop / Math.Tan(lower);
+        double far;
+        if (upper <= 0) far = double.PositiveInfinity;
+        else if (upper >= Math.PI / 2.0) far = 0.0; // tilted past vertical: degenerate, nothing drawn
+        else far = verticalDrop / Math.Tan(upper);
+
+        return new VerticalFootprint(near, far);
     }
 }

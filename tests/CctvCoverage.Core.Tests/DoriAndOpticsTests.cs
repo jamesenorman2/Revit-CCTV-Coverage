@@ -64,4 +64,17 @@ public class DoriAndOpticsTests
     [InlineData("")]
     [InlineData("banana")]
     public void Parse_returns_null_for_unknown(string? text) => Assert.Null(DoriLevels.TryParse(text));
+
+    [Fact]
+    public void Any_lens_matches_rectilinear_below_180()
+    {
+        Assert.Equal(3.84, PixelDensity.MaxSlantDistanceAnyLens(Px, Hfov90, 250), 6);
+    }
+
+    [Fact]
+    public void Any_lens_uses_arc_model_for_360()
+    {
+        // 4000 px around 2π rad at 25 px/m → 4000 / (2π · 25) = 25.4648 m
+        Assert.Equal(25.4648, PixelDensity.MaxSlantDistanceAnyLens(4000, 2 * Math.PI, 25), 4);
+    }
 }

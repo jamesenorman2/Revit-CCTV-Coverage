@@ -25,6 +25,23 @@ public static class PixelDensity
     }
 
     /// <summary>
+    /// Max slant distance for ANY lens, including panoramic / 360° cameras.
+    ///  - HFOV &lt; 180°: rectilinear lens → <see cref="MaxSlantDistance"/>.
+    ///  - HFOV ≥ 180° (up to 360°): the pixels are spread along an ARC, not a flat plane, so
+    ///    PPM = px / (d · HFOV) → d = px / (HFOV · PPM). For a 360° camera, px is the width of the
+    ///    dewarped panorama (pixels around the full circle). Check results against the manufacturer's
+    ///    DORI table and record any correction in PLAN.md Findings.
+    /// </summary>
+    public static double MaxSlantDistanceAnyLens(int horizontalPixels, double hfovRadians, double requiredPpm)
+    {
+        if (hfovRadians < Math.PI) return MaxSlantDistance(horizontalPixels, hfovRadians, requiredPpm);
+        if (horizontalPixels <= 0) throw new ArgumentOutOfRangeException(nameof(horizontalPixels));
+        if (hfovRadians > 2 * Math.PI + 1e-9) throw new ArgumentOutOfRangeException(nameof(hfovRadians), "HFOV must be ≤ 360°.");
+        if (requiredPpm <= 0) throw new ArgumentOutOfRangeException(nameof(requiredPpm));
+        return horizontalPixels / (hfovRadians * requiredPpm);
+    }
+
+    /// <summary>
     /// Plan (horizontal) distance corresponding to a slant distance, given the vertical drop
     /// h = cameraHeight − targetHeight. Returns 0 if slant &lt;= |h| (the band never reaches the target plane).
     /// </summary>

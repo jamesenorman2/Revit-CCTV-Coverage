@@ -29,7 +29,7 @@ public class M2_CoverageBuilderTests
     private static readonly CoverageSettings Settings = new() { RayStepRadians = Lens.DegToRad(0.1) };
     private static readonly IRayCaster NoWalls = new SegmentRayCaster(Array.Empty<Segment2>());
 
-    [Fact(Skip = M2)]
+    [Fact]
     public void Band_radii_are_correct()
     {
         var r = new CoverageBuilder(Settings).Build(Camera(), NoWalls);
@@ -41,7 +41,7 @@ public class M2_CoverageBuilderTests
         Assert.Equal(7.4150118, recognise.OuterPlanRadius, 5);
     }
 
-    [Fact(Skip = M2)]
+    [Fact]
     public void Bands_are_most_demanding_first()
     {
         var r = new CoverageBuilder(Settings).Build(Camera(), NoWalls);
@@ -49,7 +49,7 @@ public class M2_CoverageBuilderTests
             r.Bands.Select(b => b.Level));
     }
 
-    [Fact(Skip = M2)]
+    [Fact]
     public void Unobstructed_identify_area_matches_annular_sector()
     {
         // ½ · θ · (r2² − r1²) = (π/4)(3.27805² − 1.15470²) = 7.3924 m²
@@ -59,7 +59,7 @@ public class M2_CoverageBuilderTests
         Assert.InRange(band.Area, 7.3924 * 0.99, 7.3924 * 1.001);
     }
 
-    [Fact(Skip = M2)]
+    [Fact]
     public void Wall_clips_coverage()
     {
         var wall = new SegmentRayCaster(new[] { new Segment2(new Vec2(2, -20), new Vec2(2, 20)) });
@@ -71,7 +71,7 @@ public class M2_CoverageBuilderTests
         Assert.Empty(r.Bands.Single(b => b.Level == DoriLevel.Observe).Polygons);
     }
 
-    [Fact(Skip = M2)]
+    [Fact]
     public void Wall_with_doorway_splits_band_into_two_polygons_beyond_it()
     {
         // Wall at x = 4 with a 1 m doorway at y = -0.5..0.5.
@@ -90,7 +90,7 @@ public class M2_CoverageBuilderTests
         Assert.All(observe.Polygons[0].Vertices, v => Assert.InRange(Math.Abs(v.Y), 0, 5));
     }
 
-    [Fact(Skip = M2)]
+    [Fact]
     public void Area_at_least_is_cumulative()
     {
         var r = new CoverageBuilder(Settings).Build(Camera(), NoWalls);
@@ -98,12 +98,70 @@ public class M2_CoverageBuilderTests
         Assert.Equal(r.Bands.Single(b => b.Level == DoriLevel.Identify).Area, r.AreaAtLeast(DoriLevel.Identify), 9);
     }
 
-    [Fact(Skip = M2)]
+    [Fact]
     public void Pan_rotates_coverage()
     {
         var north = Camera() with { PanRadians = Math.PI / 2 };
         var r = new CoverageBuilder(Settings).Build(north, NoWalls);
         foreach (var v in r.Bands[0].Polygons[0].Vertices)
             Assert.True(v.Y >= -1e-6, $"vertex {v} should be north of the camera");
+    }
+
+    // ---- Added in M2 (own test required by PLAN) ----
+    [Fact]
+    public void Pan_225_narrow_lens_stays_in_south_west_quadrant()
+    {
+        var cam = Camera() with
+        {
+            PanRadians = Lens.DegToRad(225),
+            HfovRadians = Lens.DegToRad(60),
+            RequiredLevel = DoriLevel.Recognise,
+        };
+        var r = new CoverageBuilder(Settings).Build(cam, NoWalls);
+        Assert.Contains(r.Bands, b => b.Polygons.Count > 0);
+        foreach (var band in r.Bands)
+            foreach (var poly in band.Polygons)
+                Assert.All(poly.Vertices, v => Assert.True(v.X <= 1e-6 && v.Y <= 1e-6, $"{band.Level} vertex {v} not south-west"));
+    }
+
+    // ---- Draw modes and 360° cameras (added for the "planned views" drawing style) ----
+    [Fact]
+    public void Required_level_only_draws_one_wedge_from_blind_zone_to_required_range()
+    {
+        var cam = Camera() with { RequiredLevel = DoriLevel.Recognise };
+        var s = Settings.ForCamera(cam);
+        var r = new CoverageBuilder(s).Build(cam, NoWalls);
+        var band = Assert.Single(r.Bands);
+        Assert.Equal(DoriLevel.Recognise, band.Level);
+        Assert.Equal(1.1547005, band.InnerPlanRadius, 5);
+        Assert.Equal(7.4150118, band.OuterPlanRadius, 5);
+    }
+
+    [Fact]
+    public void Camera_without_required_level_falls_back_to_all_bands()
+    {
+        var s = Settings.ForCamera(Camera());
+        Assert.Equal(4, new CoverageBuilder(s).Build(Camera(), NoWalls).Bands.Count);
+    }
+
+    [Fact]
+    public void Ceiling_360_camera_gives_full_disc_split_into_simple_pieces()
+    {
+        // 360° panorama 4000 px wide, looking straight down from 3.6 m, target 1.6 m.
+        // Detect: d = 4000 / (2π · 25) = 25.465 m slant → plan sqrt(25.465² − 4) = 25.387 m.
+        var cam = Camera() with
+        {
+            HfovRadians = 2 * Math.PI,
+            VfovRadians = Math.PI,
+            TiltRadians = Math.PI / 2,
+            HorizontalPixels = 4000,
+        };
+        var r = new CoverageBuilder(Settings).Build(cam, NoWalls);
+        var detect = r.Bands.Single(b => b.Level == DoriLevel.Detect);
+        Assert.Equal(25.387, detect.OuterPlanRadius, 2);
+        Assert.True(detect.Polygons.Count >= 2, "a full ring must be split into pieces of at most 180°");
+        var identify = r.Bands.Single(b => b.Level == DoriLevel.Identify);
+        var expected = Math.PI * identify.OuterPlanRadius * identify.OuterPlanRadius; // inner = 0 (no blind zone)
+        Assert.InRange(identify.Area, expected * 0.99, expected * 1.001);
     }
 }

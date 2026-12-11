@@ -44,6 +44,49 @@ public sealed class Polygon2
     /// </summary>
     public Polygon2? Simplify(double minEdge = 0.005, double collinearTolerance = 1e-6)
     {
-        throw new NotImplementedException("M1: see docs/PLAN.md");
+        var pts = new List<Vec2>(Vertices);
+        var changed = true;
+        while (changed && pts.Count >= 3)
+        {
+            changed = false;
+
+            // 1. Short edges (including the closing edge last → first): drop the edge's end vertex.
+            for (int i = 0; i < pts.Count && pts.Count >= 3;)
+            {
+                var next = (i + 1) % pts.Count;
+                if ((pts[next] - pts[i]).Length < minEdge)
+                {
+                    pts.RemoveAt(next);
+                    changed = true;
+                }
+                else
+                {
+                    i++;
+                }
+            }
+
+            // 2. Collinear vertices (also removes zero-area spikes, whose cross product is 0).
+            for (int i = 0; i < pts.Count && pts.Count >= 3;)
+            {
+                var n = pts.Count;
+                var a = pts[(i - 1 + n) % n];
+                var b = pts[i];
+                var c = pts[(i + 1) % n];
+                var ab = b - a;
+                var bc = c - b;
+                var lengths = ab.Length * bc.Length;
+                if (lengths < 1e-18 || Math.Abs(Vec2.Cross(ab, bc)) / lengths < collinearTolerance)
+                {
+                    pts.RemoveAt(i);
+                    changed = true;
+                }
+                else
+                {
+                    i++;
+                }
+            }
+        }
+
+        return pts.Count >= 3 ? new Polygon2(pts) : null;
     }
 }

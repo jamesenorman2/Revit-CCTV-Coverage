@@ -25,6 +25,20 @@ public sealed class SegmentRayCaster : IRayCaster
     /// </summary>
     public double? Cast(Vec2 origin, Vec2 direction, double maxDistance)
     {
-        throw new NotImplementedException("M1: see docs/PLAN.md");
+        double? best = null;
+        foreach (var seg in _segments)
+        {
+            var e = seg.B - seg.A;
+            var denom = Vec2.Cross(direction, e);
+            if (Math.Abs(denom) < 1e-12) continue; // parallel
+
+            var ap = seg.A - origin;
+            var t = Vec2.Cross(ap, e) / denom;
+            var u = Vec2.Cross(ap, direction) / denom;
+
+            if (t > 1e-9 && u >= 0 && u <= 1 && t <= maxDistance && (best is null || t < best))
+                best = t;
+        }
+        return best;
     }
 }
