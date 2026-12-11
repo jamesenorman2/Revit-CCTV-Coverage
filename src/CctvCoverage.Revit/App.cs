@@ -11,17 +11,21 @@ public sealed class App : IExternalApplication
     public Result OnStartup(UIControlledApplication application)
     {
         application.CreateRibbonTab(TabName);
-        var panel = application.CreateRibbonPanel(TabName, "Coverage");
         var dll = Assembly.GetExecutingAssembly().Location;
 
-        AddButton(panel, dll, "SetupParameters", "Setup\nParameters", typeof(Commands.SetupParametersCommand),
-            "Bind the CCTV_* shared parameters to camera categories in this project.");
-        AddButton(panel, dll, "GenerateCoverage", "Generate\nCoverage", typeof(Commands.GenerateCoverageCommand),
-            "Draw DORI coverage bands (EN 62676-4), clipped by walls, for cameras on the active plan view's level.");
-        AddButton(panel, dll, "CameraViews", "Camera\nViews", typeof(Commands.CreateCameraViewsCommand),
-            "Create a perspective 3D view from each selected camera, matched to its lens.");
-        AddButton(panel, dll, "Report", "Coverage\nReport", typeof(Commands.ExportReportCommand),
-            "Export a CSV of coverage area per camera and DORI level.");
+        var coverage = application.CreateRibbonPanel(TabName, "Coverage");
+        AddButton(coverage, dll, "GenerateCoverage", "Generate\nCoverage", typeof(Commands.GenerateCoverageCommand),
+            "Draw EN 62676-4 coverage (Identify / Recognise / Observe / Detect), clipped by walls, for every camera on the active floor plan's level.");
+        AddButton(coverage, dll, "CameraViews", "Camera\nViews", typeof(Commands.CreateCameraViewsCommand),
+            "Create a perspective 3D view from each selected camera (or all cameras), looking along its pan and tilt.");
+        AddButton(coverage, dll, "Report", "Coverage\nReport", typeof(Commands.ExportReportCommand),
+            "Export a CSV of wall-clipped coverage area per camera and DORI level, for every level.");
+
+        var setup = application.CreateRibbonPanel(TabName, "Setup");
+        AddButton(setup, dll, "SetupParameters", "Setup\nParameters", typeof(Commands.SetupParametersCommand),
+            "Add the CCTV_* camera parameters (resolution, field of view, tilt, required DORI level…) to this project.");
+        AddButton(setup, dll, "Settings", "Settings", typeof(Commands.SettingsCommand),
+            "Draw mode, target height, maximum range, and whether doors and glazing block the view. Saved in the model.");
 
         return Result.Succeeded;
     }

@@ -1,11 +1,12 @@
 using Autodesk.Revit.DB;
 using CctvCoverage.Core.Coverage;
+using CctvCoverage.Core.Geometry;
 using CctvCoverage.Core.Standards;
 
 namespace CctvCoverage.Revit.Adapters;
 
 /// <summary>
-/// MILESTONE M4. Draws coverage as FilledRegions (view-specific 2D detail elements) in a plan view.
+/// Draws coverage as FilledRegions (view-specific 2D detail elements) in a plan view.
 /// Must be called inside an open Transaction.
 /// </summary>
 public static class FilledRegionWriter
@@ -13,56 +14,151 @@ public static class FilledRegionWriter
     /// <summary>Marker written into each region's Comments so we can find and replace our own output.</summary>
     public const string CommentPrefix = "CCTV-COVERAGE";
 
-    /// <summary>Default band colours (R, G, B). Same scheme as most DORI charts.</summary>
+    /// <summary>Surface transparency (0–100) requested for each region. See PLAN Findings.</summary>
+    private const int Transparency = 50;
+
+    /// <summary>Band colours (R, G, B), matching common DORI drawings.</summary>
     public static (byte R, byte G, byte B) ColourFor(DoriLevel level) => level switch
     {
         DoriLevel.Inspect => (128, 0, 128),
-        DoriLevel.Identify => (230, 0, 0),
-        DoriLevel.Recognise => (255, 140, 0),
-        DoriLevel.Observe => (255, 220, 0),
-        DoriLevel.Detect => (0, 170, 0),
-        DoriLevel.Monitor => (0, 120, 255),
+        DoriLevel.Identify => (230, 60, 60),
+        DoriLevel.Recognise => (40, 190, 60),
+        DoriLevel.Observe => (240, 200, 0),
+        DoriLevel.Detect => (0, 200, 220),
+        DoriLevel.Monitor => (0, 110, 255),
         _ => (128, 128, 128),
     };
 
-    /// <summary>
-    /// Delete every FilledRegion in <paramref name="view"/> whose ALL_MODEL_INSTANCE_COMMENTS starts with CommentPrefix.
-    /// Use FilteredElementCollector(doc, view.Id).OfClass(typeof(FilledRegion)).
-    /// </summary>
-    public static void DeleteExisting(Document doc, View view)
+    public static string TypeName(DoriLevel level) => $"CCTV - {level}";
+
+    /// <summary>Delete every FilledRegion in <paramref name="view"/> previously created by this tool.</summary>
+    public static int DeleteExisting(Document doc, View view)
     {
-        throw new NotImplementedException("M4: see docs/PLAN.md");
+        var ids = new FilteredElementCollector(doc, view.Id)
+            .OfClass(typeof(FilledRegion))
+            .Where(e => (e.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.AsString() ?? "")
+                .StartsWith(CommentPrefix, StringComparison.Ordinal))
+            .Select(e => e.Id)
+            .ToList();
+        if (ids.Count > 0) doc.Delete(ids);
+        return ids.Count;
     }
 
     /// <summary>
-    /// For each result, for each band, for each polygon:
-    ///  1. typeId = GetOrCreateRegionType(doc, band.Level).
-    ///  2. Build a CurveLoop from Line.CreateBound(a, b) for consecutive vertices (including last→first),
-    ///     with Units.ToXyz(v, z). Use z = view.GenLevel.Elevation. If Revit throws "curves must be in the
-    ///     plane of the view", retry with z = 0 and record which works in docs/PLAN.md "Findings".
-    ///  3. var region = FilledRegion.Create(doc, typeId, view.Id, new List&lt;CurveLoop&gt; { loop });
-    ///  4. region.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)
-    ///         .Set($"{CommentPrefix}|{result.Camera.Id}|{band.Level}");
-    ///  5. Draw less demanding bands FIRST so Identify ends up on top (iterate bands in reverse).
-    ///  6. Catch Autodesk.Revit.Exceptions.ArgumentException per polygon → skip it and add a warning; never abort.
+    /// Creates the regions. Least demanding levels are drawn first so Identify ends up on top.
+    /// Returns the number of regions created. Failures are recorded in <paramref name="warnings"/>.
     /// </summary>
-    public static void Write(Document doc, ViewPlan view, IReadOnlyList<CoverageResult> results, List<string> warnings)
+    public static int Write(Document doc, ViewPlan view, IReadOnlyList<CoverageResult> results, List<string> warnings)
     {
-        throw new NotImplementedException("M4: see docs/PLAN.md");
+        var typeIds = new Dictionary<DoriLevel, ElementId>();
+        var levelZ = view.GenLevel?.ProjectElevation ?? 0;
+        var created = 0;
+
+        foreach (var level in Enum.GetValues<DoriLevel>().OrderBy(l => l))
+        {
+            foreach (var result in results)
+            {
+                foreach (var band in result.Bands.Where(b => b.Level == level))
+                {
+                    foreach (var polygon in band.Polygons)
+                    {
+                        try
+                        {
+                            if (!typeIds.TryGetValue(level, out var typeId))
+                                typeIds[level] = typeId = GetOrCreateRegionType(doc, level);
+
+                            var region = CreateRegion(doc, view, typeId, polygon, levelZ);
+                            region.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)
+                                ?.Set($"{CommentPrefix}|{result.Camera.Id}|{band.Level}");
+                            TrySetTransparency(view, region.Id);
+                            created++;
+                        }
+                        catch (Exception ex)
+                        {
+                            warnings.Add($"{result.Camera.Mark}: could not draw a {band.Level} region ({ex.Message}).");
+                        }
+                    }
+                }
+            }
+        }
+        return created;
+    }
+
+    private static FilledRegion CreateRegion(Document doc, View view, ElementId typeId, Polygon2 polygon, double z)
+    {
+        try
+        {
+            return FilledRegion.Create(doc, typeId, view.Id, new List<CurveLoop> { ToLoop(polygon, z) });
+        }
+        catch (Autodesk.Revit.Exceptions.ArgumentException)
+        {
+            // Some views want the sketch at z = 0 rather than the level elevation. See PLAN Findings.
+            return FilledRegion.Create(doc, typeId, view.Id, new List<CurveLoop> { ToLoop(polygon, 0) });
+        }
+    }
+
+    private static CurveLoop ToLoop(Polygon2 polygon, double zFeet)
+    {
+        var loop = new CurveLoop();
+        var v = polygon.Vertices;
+        for (int i = 0; i < v.Count; i++)
+            loop.Append(Line.CreateBound(Units.ToXyz(v[i], zFeet), Units.ToXyz(v[(i + 1) % v.Count], zFeet)));
+        return loop;
+    }
+
+    private static void TrySetTransparency(View view, ElementId id)
+    {
+        try
+        {
+            var ogs = new OverrideGraphicSettings();
+            ogs.SetSurfaceTransparency(Transparency);
+            view.SetElementOverrides(id, ogs);
+        }
+        catch (Exception)
+        {
+            // Not supported for this element/view — the colours are still readable. See PLAN Findings.
+        }
     }
 
     /// <summary>
-    /// Find FilledRegionType named $"CCTV - {level}"; if missing, duplicate any existing FilledRegionType:
-    ///   var t = (FilledRegionType)existing.Duplicate($"CCTV - {level}");
-    ///   t.ForegroundPatternId = solid fill: FilteredElementCollector(doc).OfClass(typeof(FillPatternElement))
-    ///        .Cast&lt;FillPatternElement&gt;().First(f =&gt; f.GetFillPattern().IsSolidFill).Id;
-    ///   t.ForegroundPatternColor = new Color(r, g, b);
-    ///   t.IsMasking = false;   // so walls/underlay still show through the edges
-    /// Transparency: FilledRegionType has no transparency. Users set the view's
-    /// "Detail Items" category halftone, or put the plan view on an underlay — document this in the README.
+    /// Finds FilledRegionType "CCTV - {level}", or creates it: solid background in the band colour with a
+    /// diagonal hatch on top (like typical planned-views drawings). Non-masking so walls show through edges.
     /// </summary>
     public static ElementId GetOrCreateRegionType(Document doc, DoriLevel level)
     {
-        throw new NotImplementedException("M4: see docs/PLAN.md");
+        var name = TypeName(level);
+        var types = new FilteredElementCollector(doc).OfClass(typeof(FilledRegionType)).Cast<FilledRegionType>().ToList();
+        var existing = types.FirstOrDefault(t => t.Name == name);
+        if (existing != null) return existing.Id;
+
+        var template = types.FirstOrDefault()
+            ?? throw new InvalidOperationException("The project has no Filled Region types to copy.");
+        var type = (FilledRegionType)template.Duplicate(name);
+
+        var patterns = new FilteredElementCollector(doc).OfClass(typeof(FillPatternElement)).Cast<FillPatternElement>().ToList();
+        var solid = patterns.First(p => p.GetFillPattern().IsSolidFill);
+        var hatch = patterns.FirstOrDefault(p =>
+            p.GetFillPattern().Target == FillPatternTarget.Drafting &&
+            p.Name.Contains("Diagonal", StringComparison.OrdinalIgnoreCase) &&
+            !p.Name.Contains("cross", StringComparison.OrdinalIgnoreCase));
+
+        var (r, g, b) = ColourFor(level);
+        var colour = new Color(r, g, b);
+        var dark = new Color((byte)(r * 0.6), (byte)(g * 0.6), (byte)(b * 0.6));
+
+        type.BackgroundPatternId = solid.Id;
+        type.BackgroundPatternColor = colour;
+        if (hatch != null)
+        {
+            type.ForegroundPatternId = hatch.Id;
+            type.ForegroundPatternColor = dark;
+        }
+        else
+        {
+            type.ForegroundPatternId = solid.Id;
+            type.ForegroundPatternColor = colour;
+        }
+        type.IsMasking = false;
+        return type.Id;
     }
 }

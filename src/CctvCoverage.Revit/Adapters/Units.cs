@@ -12,6 +12,8 @@ public static class Units
     public static double FeetToMetres(double feet) => UnitUtils.ConvertFromInternalUnits(feet, UnitTypeId.Meters);
     public static double MetresToFeet(double metres) => UnitUtils.ConvertToInternalUnits(metres, UnitTypeId.Meters);
 
+    public static double FeetToMillimetres(double feet) => UnitUtils.ConvertFromInternalUnits(feet, UnitTypeId.Millimeters);
+
     public static Vec2 ToPlanMetres(XYZ p) => new(FeetToMetres(p.X), FeetToMetres(p.Y));
 
     /// <summary>Plan point (m) → Revit XYZ (ft) at elevation <paramref name="zFeet"/>.</summary>

@@ -10,11 +10,18 @@
     <AssemblyName>CctvCoverage.Revit</AssemblyName>
     <RevitVersion>2026</RevitVersion>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <!-- Framework reference only (no NuGet): used by the Settings dialog. -->
+    <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
   <ItemGroup>
     <!-- Reference-only Revit API assemblies; never copied to output. -->
     <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="2026.4.10" ExcludeAssets="runtime" PrivateAssets="all" />
     <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" Version="2026.4.10" ExcludeAssets="runtime" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- WinForms implicit usings clash with Revit types (View, Color, Form...). Import them explicitly instead. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\CctvCoverage.Core\CctvCoverage.Core.csproj" />
