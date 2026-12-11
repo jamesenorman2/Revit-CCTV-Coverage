@@ -7,7 +7,46 @@ A Revit add-in that draws CCTV camera coverage on floor plans. The coverage is:
 
 It can also create a matched **perspective "camera view"** for each camera, and export a CSV coverage report.
 
-> Status: **scaffold**. The build plan is in [`docs/PLAN.md`](docs/PLAN.md).
+> Status: **M1–M6 implemented, not yet tested inside Revit.** CI compiles the add-in and runs the maths tests. The manual Revit test checklists are in [`docs/PLAN.md`](docs/PLAN.md).
+
+## Using it
+
+1. **CCTV → Setup Parameters** (once per project). This adds the `CCTV_*` parameters to Security, Data and Communication Devices.
+2. Fill in each camera's parameters (table below). A device counts as a camera when `CCTV_HorizontalResolution` > 0.
+3. Open a floor plan and click **CCTV → Generate Coverage**. Every camera on that level gets a wedge that stops at walls, columns, closed doors and glazing, including those in linked models. Running it again replaces the previous coverage in that view.
+4. **Settings** chooses between the two draw modes:
+   - **Required level only** (default): one wedge per camera, coloured by its `CCTV_RequiredDORI`, like a typical "planned views" drawing. Cameras without a required level get all bands.
+   - **All bands**: nested Identify, Recognise, Observe and Detect bands for every camera.
+
+   Settings also cover target height, maximum range, and whether doors or glazing block the view.
+5. **Camera Views** creates a perspective view from each camera. **Coverage Report** exports a CSV.
+
+### Band colours
+
+| Level | Colour |
+|---|---|
+| Identify | Red |
+| Recognise | Green |
+| Observe | Yellow |
+| Detect | Cyan |
+
+Each band is drawn as a hatched filled region using the types `CCTV - <Level>`. Edit those types to change the colours.
+
+### Camera parameters
+
+| Parameter | Required? | Notes |
+|---|---|---|
+| `CCTV_HorizontalResolution` | yes | Pixels across the recorded stream, e.g. 1920. For a 360° camera, the width of the dewarped panorama. |
+| `CCTV_VerticalResolution` | recommended | Used to derive the vertical FOV. |
+| `CCTV_HFOV` | yes\* | From the datasheet, at the chosen zoom. Up to 360°. |
+| `CCTV_FocalLength` + `CCTV_SensorWidth` | \*alternative | Used to calculate HFOV if `CCTV_HFOV` is blank. |
+| `CCTV_VFOV` | optional | Derived from the HFOV and aspect ratio if blank. |
+| `CCTV_Tilt` | recommended | Degrees down from horizontal. 90 means looking straight down (ceiling 360°). Default 15°. |
+| `CCTV_RequiredDORI` | recommended | One of Monitor, Detect, Observe, Recognise, Identify or Inspect. |
+| `CCTV_MountHeight` | optional | Lens height above the level. Blank means the instance's elevation is used. |
+| `CCTV_FlipDirection` / `CCTV_PanOffset` | optional | Use these if the family's facing direction isn't the lens direction. |
+
+**Camera types.** For a fixed camera, give its HFOV. A **corridor-format** camera (sensor rotated 90°) swaps horizontal and vertical resolution and FOV. For a **PTZ** camera, give the HFOV at the preset you want to show. For a **360° camera**, set HFOV to 360, tilt to 90, and resolution to the panorama width.
 
 ## How it works (one paragraph)
 

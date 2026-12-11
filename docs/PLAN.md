@@ -238,4 +238,25 @@ Follow `docs/DEPLOYMENT.md`:
 
 Append to this section as you go. Record what you discovered about Revit behaviour, plus timings and calibrations, so the next person doesn't have to rediscover them.
 
-- *(empty)*
+### Status
+
+M1–M6 are implemented. CI compiles the add-in and runs the Core tests. **Nothing has run inside Revit yet**: every M3–M6 manual checklist above is still open.
+
+### Changes from the original plan
+
+These were made in response to the client's reference drawing, a "planned views" sheet with one wedge per camera and 360° cameras.
+
+- **Draw modes.** `CoverageSettings.DrawMode` adds `RequiredLevelOnly`, which is the default. Each camera gets one wedge from the blind zone out to the range of its `CCTV_RequiredDORI`. `CoverageSettings.ForCamera()` does this by narrowing `LevelsToDraw`, so `CoverageBuilder` itself is unchanged. `AllBands` is the original behaviour.
+- **360° and panoramic lenses** are now supported, which reverses the earlier non-goal. `PixelDensity.MaxSlantDistanceAnyLens` uses the rectilinear formula below 180° and an arc model, `d = px / (HFOV · PPM)`, at 180° and above. Runs wider than 180° are split so every polygon stays simple. **Verify the arc model against a manufacturer's DORI table.**
+- **Footprint edge case.** `VerticalFootprint`: if the bottom image edge is at or above horizontal, the camera never sees the target plane, so `Near = Far = ∞` and nothing is drawn. The original spec didn't cover this case.
+- **Elevations.** Revit code uses `Level.ProjectElevation`, not `Level.Elevation`, to compare against `LocationPoint.Z`. `Elevation` depends on the level type's Elevation Base setting. **Verify** with a project whose base point isn't at the internal origin.
+- **Colours** follow the reference drawing: Identify red, Recognise green, Observe yellow, Detect cyan. Region types use a solid background in the band colour with a darker diagonal hatch on top, if the project has a "Diagonal" drafting pattern.
+
+### Still to verify in Revit
+
+- **FilledRegion Z.** The writer tries the level's elevation first, then z = 0. Record which one works.
+- **Transparency.** `SetSurfaceTransparency(50)` is applied per region. If filled regions ignore it, record that here. The workaround is halftone on Detail Items, or the hatch alone.
+- **Ray caster self-hits.** Hits closer than 0.05 m are ignored, to skip the wall a camera is mounted on. Check with a camera family whose insertion point is inside the wall.
+- **Speed.** `ReferenceIntersector.Find` is called once per 0.5° per camera. Time 50 cameras and record the result. If it's slow, use a bounding-box filter around each camera's maximum range.
+- **M5 field of view.** The crop region is set to the sensor aspect ratio only. The width that gives the true HFOV still needs the calibration described in M5.
+- **Shared parameter file.** It's hand-written in the Revit 2025+ format, with a `HIDEWHENNOEXPRESSION` column. Check that it loads in Revit 2026.
